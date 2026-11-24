@@ -75,7 +75,7 @@ def save_image(image, path):
     image = transforms.ToPILImage()(image)
     image.save(path)
 
-    @app.route('/', methods=['GET', 'POST'])
+@app.route('/', methods=['GET', 'POST'])
 def index():
     form = UploadForm()
     result_image = None
