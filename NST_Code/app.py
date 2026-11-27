@@ -29,11 +29,11 @@ class UploadForm(FlaskForm):
     alpha = FloatField('Alpha', default=1.0)
     submit = SubmitField('Transfer Style')
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 encoder = VGGEncoder('vgg_normalised.pth').to(device)
 decoder = Decoder().to(device)
-decoder.load_state_dict(torch.load('decoder_final.pth'))
+decoder.load_state_dict(torch.load('decoder_final.pth', map_location=torch.device('cpu')))
 
 encoder.eval()
 decoder.eval()
@@ -139,4 +139,4 @@ def send_example(filename):
 
 if __name__ == '__main__':
     from werkzeug.serving import run_simple
-    run_simple('localhost', 5000, app, use_reloader=True, use_debugger=True)
+    run_simple('localhost', 5001, app, use_reloader=True, use_debugger=True)
