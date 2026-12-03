@@ -1,4 +1,5 @@
 import os
+import psutil
 import torch
 from flask import Flask, render_template, request, redirect, url_for, send_from_directory
 from flask_wtf import FlaskForm
@@ -20,7 +21,12 @@ app.config['ALLOWED_EXTENSIONS'] = {'png', 'jpg', 'jpeg'}
 Bootstrap(app)
 
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+def check_ram(stage):
+    process = psutil.Process(os.getpid())
 
+    ram_mb = process.memory_info().rss / (1024 * 1024)
+
+    print(f"[RAM] {stage}: {ram_mb:.2f} MB", flush=True)
 class UploadForm(FlaskForm):
     content = FileField('Content Image')
     style = FileField('Style Image')
@@ -30,40 +36,56 @@ class UploadForm(FlaskForm):
     submit = SubmitField('Transfer Style')
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
+check_ram("Before encoder")
 encoder = VGGEncoder('vgg_normalised.pth').to(device)
+check_ram("After encoder")
 decoder = Decoder().to(device)
+check_ram("After Decoder")
 decoder.load_state_dict(torch.load('decoder_final.pth', map_location=torch.device('cpu')))
 
 encoder.eval()
 decoder.eval()
+check_ram("After model loading")
+
+
 
 def allowed_file(filename):
     return '.' in filename and \
            filename.rsplit('.', 1)[1].lower() in app.config['ALLOWED_EXTENSIONS']
 
 def style_transfer(content_image, style_image, encoder, decoder, alpha, device):
-    content_transform = transforms.Compose([
-        transforms.Resize((256,256)),
+
+    transform = transforms.Compose([
+        transforms.Resize((256, 256)),
         transforms.ToTensor()
     ])
 
-    style_transform = transforms.Compose([
-        transforms.Resize((256,256)),
-        transforms.ToTensor()
-    ])
-    content_image = content_transform(content_image).unsqueeze(0).to(device)
-    style_image = style_transform(style_image).unsqueeze(0).to(device)
+    content = transform(content_image).unsqueeze(0).to(device)
+    style = transform(style_image).unsqueeze(0).to(device)
 
-    with torch.no_grad():
-        content_feats = encoder(content_image, is_test=True)
-        style_feats = encoder(style_image, is_test=True)
+    with torch.inference_mode():
 
-        stylized_feats = adaptive_instance_normalization(content_feats, style_feats)
+        content_feats = encoder(content, is_test=True)
+        style_feats = encoder(style, is_test=True)
 
-        stylized_feats = alpha * stylized_feats + (1 - alpha) * content_feats
+        stylized_feats = adaptive_instance_normalization(
+            content_feats, style_feats
+        )
+
+        del style_feats
+
+        stylized_feats = (
+            alpha * stylized_feats +
+            (1 - alpha) * content_feats
+        )
+
+        del content_feats
 
         stylized_image = decoder(stylized_feats)
+
+        del stylized_feats
+
+    del content, style
 
     return stylized_image
 
@@ -107,13 +129,16 @@ def index():
             try:
                 content_image = Image.open(content_path).convert('RGB')
                 style_image = Image.open(style_path).convert('RGB')
+                check_ram("After loading images")
 
                 alpha = float(form.alpha.data)
                 stylized_image = style_transfer(content_image, style_image, encoder, decoder, alpha, device)
+                check_ram("After style transfer")
 
                 result_filename = 'stylized_' + content_filename
                 result_path = os.path.join(app.config['UPLOAD_FOLDER'], result_filename)
                 save_image(stylized_image, result_path)
+                check_ram("After saving output")
                 
                 result_image = result_filename
             except Exception as e:
